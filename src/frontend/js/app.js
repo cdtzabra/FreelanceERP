@@ -515,31 +515,56 @@ class FreelanceERP {
         // Respect selected year filter for dashboard numbers
         const selectedYear = this.getSelectedYear();
         const filtered = this.getFilteredData(selectedYear);
+        const invoices = this.data.invoices || [];
+        const matchesSelectedYear = date => !selectedYear || (date && date.slice(0, 4) === selectedYear);
+        const sumInvoiceRevenue = (invoiceList, includeVat) => invoiceList.reduce(
+            (sum, invoice) => sum + invoice.amount * (includeVat ? 1 + invoice.vatRate / 100 : 1),
+            0
+        );
 
-        const totalRevenue = filtered.invoices
-            .filter(invoice => invoice.status === 'Payée')
-            .reduce((sum, invoice) => sum + (invoice.amount * (1 + invoice.vatRate / 100)), 0);
+        const paidInvoices = invoices.filter(
+            invoice => invoice.status === 'Payée' && matchesSelectedYear(invoice.paidDate || invoice.date)
+        );
+        const paidInvoicesByInvoiceDate = invoices.filter(
+            invoice => invoice.status === 'Payée' && matchesSelectedYear(invoice.date)
+        );
+        const pendingInvoicesByInvoiceDate = invoices.filter(
+            invoice => (invoice.status === 'Envoyée' || invoice.status === 'En retard') && matchesSelectedYear(invoice.date)
+        );
 
-        const pendingRevenue = filtered.invoices
-            .filter(invoice => invoice.status == 'Envoyée' || invoice.status == 'En retard' )
-            .reduce((sum, invoice) => sum + (invoice.amount * (1 + invoice.vatRate / 100)), 0);
-
-        const generatedRevenue = totalRevenue + pendingRevenue;
+        const totalPaidRevenue = sumInvoiceRevenue(paidInvoices, true);
+        const totalPaidRevenueHT = sumInvoiceRevenue(paidInvoices, false);
+        const totalPaidVAT = totalPaidRevenue - totalPaidRevenueHT;
+        const paidRevenueByInvoiceDate = sumInvoiceRevenue(paidInvoicesByInvoiceDate, true);
+        const paidRevenueByInvoiceDateHT = sumInvoiceRevenue(paidInvoicesByInvoiceDate, false);
+        const pendingRevenue = sumInvoiceRevenue(pendingInvoicesByInvoiceDate, true);
+        const pendingRevenueHT = sumInvoiceRevenue(pendingInvoicesByInvoiceDate, false);
+        const generatedRevenue = paidRevenueByInvoiceDate + pendingRevenue;
+        const generatedRevenueHT = paidRevenueByInvoiceDateHT + pendingRevenueHT;
 
         const activeMissions = filtered.missions.filter(m => m.status === 'En cours').length;
         const pendingInvoices = filtered.invoices.filter(i => i.status === 'Envoyée').length;
         const totalClients = (this.data.clients || []).filter(c => (c.status || 'active') === 'active').length; // only count active clients
 
-        document.getElementById('total-revenue').textContent = `${totalRevenue.toLocaleString('fr-FR')} €`;
+        document.getElementById('total-revenue').textContent = `${totalPaidRevenue.toLocaleString('fr-FR')} €`;
+        document.getElementById('total-revenue-ht').textContent = `${totalPaidRevenueHT.toLocaleString('fr-FR')} €`;
+        document.getElementById('total-revenue-vat').textContent = `${totalPaidVAT.toLocaleString('fr-FR')} €`;
         document.getElementById('pending-revenue').textContent = `${pendingRevenue.toLocaleString('fr-FR')} €`;
+        document.getElementById('pending-revenue-ht').textContent = `${pendingRevenueHT.toLocaleString('fr-FR')} €`;
         document.getElementById('generated-revenue').textContent = `${generatedRevenue.toLocaleString('fr-FR')} €`;
+        document.getElementById('generated-revenue-ht').textContent = `${generatedRevenueHT.toLocaleString('fr-FR')} €`;
         document.getElementById('active-missions').textContent = activeMissions;
         document.getElementById('pending-invoices').textContent = pendingInvoices;
         document.getElementById('total-clients').textContent = totalClients;
 
         // Additional dashboard metrics: total worked days, best worked month (by days), best revenue month (by generated revenue)
         // total worked days: sum of filtered CRAs daysWorked
-        const totalWorkedDays = (filtered.cras || []).reduce((s, c) => s + (c.daysWorked || 0), 0);
+        // keep only 4 decimal places for total worked days
+        const totalWorkedDays = Number(
+            (filtered.cras || [])
+            .reduce((s, c) => s + (c.daysWorked || 0), 0)
+            .toFixed(4)
+        );
         const workedByMonth = {};
         (filtered.cras || []).forEach(c => {
             const m = c.month || 'unknown';
@@ -618,17 +643,7 @@ class FreelanceERP {
         this.updateYearBadge();
     }
 
-    // populateDashboardYearFilter() {
-    //     const select = document.getElementById('dashboard-year-filter');
-    //     if (!select) return;
-    //     const years = this.getAvailableYears();
-    //     const existing = select.value || '';
-    //     let html = '<option value="">Toutes les années</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
-    //     select.innerHTML = html;
-    //     // prefer the shared global year if set, otherwise keep previous selection
-    //     if (this.globalYear) select.value = this.globalYear; else if (existing) select.value = existing;
-    //     this.updateYearBadge();
-    // }
+
     populateDashboardYearFilter() {
         const select = document.getElementById('dashboard-year-filter');
         if (!select) return;
@@ -1061,11 +1076,28 @@ class FreelanceERP {
     renderOperations() {
         const selectedYear = this.getSelectedYear();
         const opsRaw = (this.data.operations || []);
+        const operationTypeLabels = {
+            payment: 'Paiement',
+            salary: 'Rémunération',
+            vat: 'TVA',
+            vatdeduc: 'TVA déductible',
+            tax: 'Impôt - CFE',
+            urssaf: 'URSSAF',
+            other: 'Autre'
+        };
+        const matchesSelectedYear = date => !selectedYear || (date && date.slice(0, 4) === selectedYear);
         const opsByYear = opsRaw.filter(op => {
             if (!selectedYear) return true;
             if (!op.date) return false;
             return (op.date.slice(0,4) === selectedYear);
         });
+        const vatdeductibleForYear = opsByYear
+            .filter(op => op.type === 'vatdeduc')
+            .reduce((sum, op) => sum + Math.abs(Number(op.amount) || 0), 0);
+        const collectedVATForYear = (this.data.invoices || [])
+            .filter(invoice => invoice.status === 'Payée' && matchesSelectedYear(invoice.paidDate || invoice.date))
+            .reduce((sum, invoice) => sum + Number(invoice.amount || 0) * ((invoice.vatRate || 0) / 100), 0);
+        const netVATToRemit = collectedVATForYear - vatdeductibleForYear;
 
         const typeFilter = document.getElementById('operation-type-filter');
         const typeVal = typeFilter ? (typeFilter.value || '') : '';
@@ -1087,18 +1119,19 @@ class FreelanceERP {
         if (!tbody) return;
         tbody.innerHTML = ops.map(op => {
             const cls = {
-                payment: 'op-payment', salary: 'op-salary', vat: 'op-vat', tax: 'op-tax', urssaf: 'op-urssaf', other: 'op-other'
+                payment: 'op-payment', salary: 'op-salary', vat: 'op-vat', vatdeduc: 'op-vatdeduc', tax: 'op-tax', urssaf: 'op-urssaf', other: 'op-other'
             }[op.type] || 'op-other';
-            // Display payments as positive; all other operation types are treated as expenses (display negative)
+            // Payments and VAT deductions are positive; other operation types are expenses.
             const isPayment = op.type === 'payment';
             const rawAmount = Number(op.amount || 0);
-            const displayAmount = isPayment ? rawAmount : -Math.abs(rawAmount);
+            const displayAmount = isPayment ? rawAmount : op.type === 'vatdeduc' ? Math.abs(rawAmount) : -Math.abs(rawAmount);
             const amt = Math.abs(displayAmount).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const sign = displayAmount < 0 ? '-' : '+';
             const amountClass = `amount ${displayAmount < 0 ? 'negative' : ''}`;
+            const typeLabel = operationTypeLabels[op.type] || op.type;
             return `
                 <tr>
-                    <td><span class="op-badge ${cls}">${op.type}</span></td>
+                    <td><span class="op-badge ${cls}">${typeLabel}</span></td>
                     <td>${op.date || ''}</td>
                     <td class="${amountClass}">${sign}${amt} €</td>
                     <td>${op.note || ''}</td>
@@ -1141,37 +1174,43 @@ class FreelanceERP {
 
             // compute expense magnitudes for non-payment types (ensure positive numbers for display)
             const nonPaymentTotals = nonPaymentKeys.map(k => ({ key: k, val: Math.abs(totals[k] || 0) }));
+            const vatOperationTotal = Math.abs(totals.vat || 0);
+            const vatdeductibleInFilteredOperations = Math.abs(totals.vatdeduc || 0);
+            const netVATOperations = vatOperationTotal - vatdeductibleInFilteredOperations;
+            const expensesExcludingVAT = nonPaymentTotals
+                .filter(it => it.key !== 'vat' && it.key !== 'vatdeduc')
+                .reduce((sum, it) => sum + it.val, 0);
 
             // If we have a reliable HT base derived from invoices (paymentBaseHT > 0),
             // VAT should not be subtracted from that HT base (VAT is already derived from HT).
-            // In that case we will exclude 'vat' from the expense total and net calculation,
-            // but still display the VAT row with percentage relative to paymentBaseHT.
-            let sumExpenses = 0;
-            if (paymentBaseHT > 0) {
-                sumExpenses = nonPaymentTotals.filter(it => it.key !== 'vat').reduce((s, it) => s + it.val, 0);
-            } else {
-                // No HT base available — use TTC base (paymentTotalTTC) and include VAT in expenses
-                sumExpenses = nonPaymentTotals.reduce((s, it) => s + it.val, 0);
-            }
+            // VAT and deductible VAT are shown separately and netted for remittance.
+            const sumExpenses = expensesExcludingVAT + (paymentBaseHT > 0 ? 0 : netVATOperations);
 
-            // Build rows: format each type; VAT row is shown but excluded from sum/net when HT base is used
+            // Build rows: VAT deductions are credits against VAT payable.
             const rows = nonPaymentTotals.map(it => {
                 const pctBase = paymentBaseHT > 0 ? paymentBaseHT : (paymentTotalTTC || 1);
                 const pct = pctBase ? ((it.val / pctBase) * 100).toFixed(1) : '0.0';
-                const displayPrefix = (paymentBaseHT > 0 && it.key === 'vat') ? '' : '-';
-                return `<div><strong>${it.key}:</strong> ${displayPrefix}${it.val.toLocaleString('fr-FR', {minimumFractionDigits:2})} € (${pct}% ${paymentBaseHT > 0 ? 'des paiements HT' : 'du total TTC'})</div>`;
+                const displayPrefix = it.key === 'vatdeduc' ? '+' : (paymentBaseHT > 0 && it.key === 'vat') ? '' : '-';
+                const typeLabel = operationTypeLabels[it.key] || it.key;
+                return `<div><strong>${typeLabel}:</strong> ${displayPrefix}${it.val.toLocaleString('fr-FR', {minimumFractionDigits:2})} € (${pct}% ${paymentBaseHT > 0 ? 'des paiements HT' : 'du total TTC'})</div>`;
             }).join('');
 
             const net = (paymentBaseHT > 0 ? paymentBaseHT : paymentTotalTTC) - sumExpenses;
+            const expensesSign = sumExpenses < 0 ? '+' : '-';
 
+            //not relevant to display 'TVA nette' in summary  right now
+            // <div><strong>TVA nette (à reverser / crédit):</strong> ${netVATToRemit.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
             summaryEl.innerHTML = `
                 <div><br></div>
                 <div><strong>Paiements TTC (Encaissés):</strong> ${paymentTotalTTC.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
-                <div><strong>Paiements HT (Base De Calcul):</strong> ${paymentBaseHT.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
-                <div><strong>Dépenses Totales:</strong> -${sumExpenses.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
+                <div><strong>TVA collectée (factures payées):</strong> ${collectedVATForYear.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
+                <div><strong>TVA déduite:</strong> -${vatdeductibleForYear.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
+            
+                <div><strong>Paiements HT (Base De Calcul):</strong> ${paymentBaseHT.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>                
+                <div><strong>Dépenses Totales:</strong> ${expensesSign}${Math.abs(sumExpenses).toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
                 <div><strong>Solde Disponible (HT Base):</strong> ${net.toLocaleString('fr-FR', {minimumFractionDigits:2})} €</div>
                 <div><br></div>
-                <div><strong>Détail des Dépenses:</strong></div>
+                <div><strong>Détail des opérations:</strong></div>
                 ${rows}
             `;
 
@@ -1179,9 +1218,9 @@ class FreelanceERP {
             try {
                 const chartEl = document.getElementById('operations-chart');
                 if (chartEl && window.Chart) {
-                    const labels = nonPaymentTotals.map(it => it.key);
+                    const labels = nonPaymentTotals.map(it => operationTypeLabels[it.key] || it.key);
                     const data = nonPaymentTotals.map(it => it.val);
-                    const colors = labels.map(l => ({ salary: 'rgba(34,197,94,0.8)', vat: 'rgba(245,158,11,0.8)', tax: 'rgba(231,76,60,0.8)', urssaf: 'rgba(168,75,47,0.8)', other: 'rgba(107,33,168,0.8)' }[l] || 'rgba(120,120,120,0.8)'));
+                    const colors = nonPaymentTotals.map(it => ({ salary: 'rgba(34,197,94,0.8)', vat: 'rgba(245,158,11,0.8)', vatdeduc: 'rgba(34,197,94,0.8)', tax: 'rgba(231,76,60,0.8)', urssaf: 'rgba(168,75,47,0.8)', other: 'rgba(107,33,168,0.8)' }[it.key] || 'rgba(120,120,120,0.8)'));
                     if (this._operationsChart) this._operationsChart.destroy();
                     // Constrain chart to stay within the operations card; allow Chart.js to resize responsively
                     this._operationsChart = new Chart(chartEl, { 
@@ -1203,12 +1242,13 @@ class FreelanceERP {
                     <div class="form-group">
                         <label class="form-label">Type</label>
                         <select id="op-type" class="form-control">
-                            <option value="payment" ${op && op.type === 'payment' ? 'selected' : ''}>paiement</option>
-                            <option value="salary" ${op && op.type === 'salary' ? 'selected' : ''}>rémunération</option>
-                            <option value="vat" ${op && op.type === 'vat' ? 'selected' : ''}>tva</option>
-                            <option value="tax" ${op && op.type === 'tax' ? 'selected' : ''}>impot</option>
-                            <option value="urssaf" ${op && op.type === 'urssaf' ? 'selected' : ''}>urssaf</option>
-                            <option value="other" ${op && op.type === 'other' ? 'selected' : ''}>autre</option>
+                            <option value="payment" ${op && op.type === 'payment' ? 'selected' : ''}>Paiement</option>
+                            <option value="salary" ${op && op.type === 'salary' ? 'selected' : ''}>Rémunération</option>
+                            <option value="vat" ${op && op.type === 'vat' ? 'selected' : ''}>TVA</option>
+                            <option value="vatdeduc" ${op && op.type === 'vatdeduc' ? 'selected' : ''}>TVA déductible</option>
+                            <option value="tax" ${op && op.type === 'tax' ? 'selected' : ''}>Impôt - CFE</option>
+                            <option value="urssaf" ${op && op.type === 'urssaf' ? 'selected' : ''}>URSSAF</option>
+                            <option value="other" ${op && op.type === 'other' ? 'selected' : ''}>Autre</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -1832,7 +1872,7 @@ class FreelanceERP {
         };
 
         if (formData.daysWorked > formData.workingDaysInMonth) {
-            this.showToast('Le nombre de jours travaillés ne peut pas dépasser le nombre de jours ouvrés. Déclarer HNO séparément', 'error');
+            this.showToast('Le nombre de jours travaillés ne peut pas dépasser le nombre de jours ouvrés.  Déclarer HNO séparément' , 'error');
             return;
         }
 

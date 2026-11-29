@@ -70,12 +70,24 @@
                 <div class="dashboard-grid">
                     <div class="dashboard-stats">
                         <div class="stat-card">
+                            <div class="stat-icon bg-blue">
+                                <i class="fas fa-euro-sign"></i>
+                            </div>
+                            <div class="stat-content">
+                                <h3 id="generated-revenue-ht">0 €</h3>
+                                <p>CA généré HT</p>
+                                <p>TTC : <span id="generated-revenue" class="stat-value-highlight">0 €</span></p>
+                            </div>
+                        </div>
+                        <div class="stat-card">
                             <div class="stat-icon bg-green">
                                 <i class="fas fa-euro-sign"></i>
                             </div>
                             <div class="stat-content">
-                                <h3 id="total-revenue">0 €</h3>
-                                <p>CA Encaissé / Payé TTC</p>
+                                <h3 id="total-revenue-ht">0 €</h3>
+                                <p>CA encaissé HT</p>
+                                <p>TTC : <span id="total-revenue" class="stat-value-highlight">0 €</span></p>
+                                <p>TVA : <span id="total-revenue-vat">0 €</span></p>
                             </div>
                         </div>
                         <div class="stat-card">
@@ -83,26 +95,9 @@
                                 <i class="fas fa-euro-sign"></i>
                             </div>
                             <div class="stat-content">
-                                <h3 id="pending-revenue">0 €</h3>
-                                <p>CA En Attente TTC</p>
-                            </div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-icon bg-blue">
-                                <i class="fas fa-euro-sign"></i>
-                            </div>
-                            <div class="stat-content">
-                                <h3 id="generated-revenue">0 €</h3>
-                                <p>Chiffre d'affaires Total TTC</p>
-                            </div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-icon bg-green">
-                                <i class="fas fa-tasks"></i>
-                            </div>
-                            <div class="stat-content">
-                                <h3 id="active-missions">0</h3>
-                                <p>Missions en cours</p>
+                                <h3 id="pending-revenue-ht">0 €</h3>
+                                <p>CA en attente HT</p>
+                                <p>TTC : <span id="pending-revenue" class="stat-value-highlight">0 €</span></p>
                             </div>
                         </div>
                         <div class="stat-card">
@@ -112,15 +107,6 @@
                             <div class="stat-content">
                                 <h3 id="pending-invoices">0</h3>
                                 <p>Factures impayées</p>
-                            </div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-icon bg-purple">
-                                <i class="fas fa-users"></i>
-                            </div>
-                            <div class="stat-content">
-                                <h3 id="total-clients">0</h3>
-                                <p>Clients actifs</p>
                             </div>
                         </div>
                         <div class="stat-card">
@@ -148,6 +134,24 @@
                             <div class="stat-content">
                                 <h3 id="best-revenue-month">—</h3>
                                 <p>Meilleur mois (CA généré)</p>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-purple">
+                                <i class="fas fa-users"></i>
+                            </div>
+                            <div class="stat-content">
+                                <h3 id="total-clients">0</h3>
+                                <p>Clients actifs</p>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-green">
+                                <i class="fas fa-tasks"></i>
+                            </div>
+                            <div class="stat-content">
+                                <h3 id="active-missions">0</h3>
+                                <p>Missions en cours</p>
                             </div>
                         </div>
                     </div>
@@ -252,7 +256,7 @@
                         <select id="mission-status-filter" class="form-control">
                             <option value="">Tous les statuts</option>
                             <option value="En attente">En attente</option>
-                            <option value="En cours">En cours</option>
+                            <option value="En cours" selected>En cours</option>
                             <option value="Terminée">Terminée</option>
                             <option value="Facturée">Facturée</option>
                         </select>
@@ -328,7 +332,7 @@
                         <select id="invoice-status-filter" class="form-control">
                             <option value="">Tous les statuts</option>
                             <option value="Brouillon">Brouillon</option>
-                            <option value="Envoyée">Envoyée</option>
+                            <option value="Envoyée" selected>Envoyée</option>
                             <option value="Payée">Payée</option>
                             <option value="En retard">En retard</option>
                         </select>
@@ -365,12 +369,13 @@
                         <!-- <label for="operation-type-filter" style="margin-left:8px; color:var(--color-text-secondary);">Type</label> -->
                         <select id="operation-type-filter" class="form-control">
                             <option value="">Tous les types</option>
-                            <option value="payment">paiement</option>
-                            <option value="salary">rémunération</option>
-                            <option value="vat">tva</option>
-                            <option value="tax">impot</option>
-                            <option value="urssaf">urssaf</option>
-                            <option value="other">autre</option>
+                            <option value="payment">Paiement</option>
+                            <option value="salary">Rémunération</option>
+                            <option value="vat">TVA</option>
+                            <option value="vatdeduc">TVA déductible</option>
+                            <option value="tax">Impôt - CFE</option>
+                            <option value="urssaf">URSSAF</option>
+                            <option value="other">Autre</option>
                         </select>
                         <!-- <label for="operation-sort" style="margin-left:8px; color:var(--color-text-secondary);">Trier</label> -->
                         <select id="operation-sort" class="form-control">
